@@ -1,7 +1,8 @@
 name: Tag & index on pkg.go.dev
 
 # Two release channels (sdks/README-v3-migration.md, "Release channels"):
-#   main -> 2.x line (module path /v2). Push or dispatch tags the canonical version.
+#   main -> 3.x line (module path /v3) since 3.0 GA. Push or dispatch tags the canonical version.
+#   v2   -> 2.x maintenance (module path /v2), on the v2 branch.
 #   v3   -> 3.x line (module path /v3). Dispatch ONLY; tags the `tag` input
 #           (e.g. v3.0.0-rc.1). A final v3.x tag (the canonical version or an
 #           explicit final tag) needs `allow_final`, since proxy tags are permanent.
