@@ -180,7 +180,7 @@ type ClientOptions struct {
     HTTPClient     *http.Client      // inject for mTLS, proxies, tracing
 
     // Multi-tenant + delegation (#220, ADR-132)
-    Tenant         string            // X-Relata-Tenant-Id (multi-tenant)
+    Tenant         string            // X-Relata-Tenant-Id (3.0: only "default")
     ActingAs       string            // X-Acting-As (delegation)
     DelegatedBy    string            // X-Delegated-By
 
@@ -233,12 +233,14 @@ Set `BearerToken` in `ClientOptions`. The token is sent as
 `Authorization: Bearer <token>` on every request. Deployments with
 `RELATA_BEARER_TOKEN` unset on the server accept unauthenticated requests.
 
-## Multi-tenant + delegation headers
+## Tenant + delegation headers
+
+Relata DB 3.0 is single-tenant: omit the tenant or use `"default"`; any other value is refused with 403. Multi-tenancy is Relata Enterprise DB.
 
 ```go
 client := relata.New(url, &relata.ClientOptions{
     BearerToken: token,
-    Tenant:      "org-acme",     // X-Relata-Tenant-Id
+    Tenant:      "default",      // X-Relata-Tenant-Id
     ActingAs:    "user-bob",     // X-Acting-As
     DelegatedBy: "user-alice",   // X-Delegated-By
 })
@@ -453,7 +455,6 @@ pointing at this option instead of a confusing plain 404.
 client := relata.New(url, &relata.ClientOptions{
     BearerToken:    token,
     DefaultPurpose: "compliance",
-    Tenant:         "org-acme",
 })
 
 mcp := relata.NewMcpClient(client)
