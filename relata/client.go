@@ -737,6 +737,10 @@ func (c *Client) GraphDijkstra(ctx context.Context, purpose, objectType, from, t
 type GraphShortestPathOptions struct {
 	// MaxHops caps the path length. <= 0 omits the param (server default).
 	MaxHops int
+	// AsOf reads the graph at this valid time (nanoseconds or UTC ISO-8601); "" = now.
+	AsOf string
+	// AsOfSystem reads the graph at this system time; "" = now.
+	AsOfSystem string
 }
 
 // GraphShortestPath finds the shortest path via the governed GET /v1/graph/shortest-path
@@ -745,6 +749,12 @@ func (c *Client) GraphShortestPath(ctx context.Context, from, to string, opts *G
 	params := map[string]string{"from": from, "to": to}
 	if opts != nil && opts.MaxHops > 0 {
 		params["max_hops"] = strconv.Itoa(opts.MaxHops)
+	}
+	if opts != nil && opts.AsOf != "" {
+		params["as_of"] = opts.AsOf
+	}
+	if opts != nil && opts.AsOfSystem != "" {
+		params["as_of_system"] = opts.AsOfSystem
 	}
 	var resp map[string]any
 	if err := c.get(ctx, encodeGetURL("/v1/graph/shortest-path", params), &resp); err != nil {
@@ -765,6 +775,10 @@ type GraphTraverseOptions struct {
 	MaxDepth int
 	// Limit caps the number of visited nodes. <= 0 omits the param.
 	Limit int
+	// AsOf reads the graph at this valid time (nanoseconds or UTC ISO-8601); "" = now.
+	AsOf string
+	// AsOfSystem reads the graph at this system time; "" = now.
+	AsOfSystem string
 }
 
 // graphTraverseDirections maps the SDK's short direction names to the wire
@@ -791,6 +805,12 @@ func (c *Client) GraphTraverse(ctx context.Context, from string, opts *GraphTrav
 		}
 		if opts.Limit > 0 {
 			params["limit"] = strconv.Itoa(opts.Limit)
+		}
+		if opts.AsOf != "" {
+			params["as_of"] = opts.AsOf
+		}
+		if opts.AsOfSystem != "" {
+			params["as_of_system"] = opts.AsOfSystem
 		}
 	}
 	var resp map[string]any
