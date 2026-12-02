@@ -222,8 +222,19 @@ type ChangesOptions struct {
 	Limit int
 	// Type restricts the page to one object type.
 	Type string
+	// Types restricts the page to any of these object types (#6603); combined
+	// with Type when both are set.
+	Types []string
 	// Start "latest" with no Cursor skips history.
 	Start string
+	// Wait long-polls (#6603): with nothing past the cursor the server waits up
+	// to this long (at most 25s) for an event. Zero: answer at once.
+	Wait time.Duration
+	// IncludeValues adds each object's current row, read now and masked like
+	// GET /v1/objects (#6603).
+	IncludeValues bool
+	// Fields limits IncludeValues to these fields.
+	Fields []string
 }
 
 // ChangeEvent is one committed object change. It carries identity, version
@@ -243,6 +254,15 @@ type ChangeEvent struct {
 	CommitID      string `json:"commitId"`
 	OpIndex       int    `json:"opIndex"`
 	CommittedAtNs int64  `json:"committedAtNs"`
+	// Values is the object's current row with IncludeValues (#6603).
+	Values map[string]any `json:"values,omitempty"`
+	// ValuesVersion is the version of Values (may be newer than Version).
+	ValuesVersion int64 `json:"valuesVersion,omitempty"`
+	// ValuesOmitted says why there are no Values: deleted, erased, link,
+	// not_found or too_large.
+	ValuesOmitted string `json:"valuesOmitted,omitempty"`
+	// Erased is set when the object was erased; ID is then an opaque marker.
+	Erased bool `json:"erased,omitempty"`
 }
 
 // ChangesPage is one page of the object change feed.
@@ -256,6 +276,8 @@ type ChangesPage struct {
 	Withheld   int           `json:"withheld"`
 	// JournalFailures counts events whose durable journal row failed.
 	JournalFailures int `json:"journalFailures"`
+	// FeedStartedAtNs is when this feed history began capturing (#6603).
+	FeedStartedAtNs int64 `json:"feedStartedAtNs"`
 }
 
 // Changes reads one page of the object change feed (GET /v1/changes,
@@ -271,11 +293,24 @@ func (o *ObjectClient) Changes(ctx context.Context, opts ChangesOptions) (*Chang
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
+	types := opts.Types
 	if opts.Type != "" {
-		q.Set("type", opts.Type)
+		types = append([]string{opts.Type}, types...)
+	}
+	if len(types) > 0 {
+		q.Set("type", strings.Join(types, ","))
 	}
 	if opts.Start != "" {
 		q.Set("start", opts.Start)
+	}
+	if opts.Wait > 0 {
+		q.Set("wait_ms", strconv.FormatInt(opts.Wait.Milliseconds(), 10))
+	}
+	if opts.IncludeValues {
+		q.Set("include", "values")
+	}
+	if len(opts.Fields) > 0 {
+		q.Set("fields", strings.Join(opts.Fields, ","))
 	}
 	path := "/v1/changes"
 	if enc := q.Encode(); enc != "" {
@@ -315,8 +350,12 @@ func (o *ObjectClient) ChangePages(ctx context.Context, opts ChangesOptions, han
 
 // FollowOptions tunes ObjectClient.FollowChanges. Zero values take the defaults.
 type FollowOptions struct {
-	// PollInterval is the wait once caught up (default 1s).
+	// PollInterval is the wait once caught up (default 1s). Ignored when Wait
+	// is set.
 	PollInterval time.Duration
+	// Wait long-polls the server once caught up instead of sleeping (#6603):
+	// at most 25s, and below the client's request timeout.
+	Wait time.Duration
 	// MaxReconnects is the number of consecutive transient failures tolerated
 	// before the error is returned (default 8; negative means none).
 	MaxReconnects int
@@ -377,11 +416,18 @@ func (o *ObjectClient) FollowChanges(ctx context.Context, opts ChangesOptions, f
 	}
 	cursor := opts.Cursor
 	failures := 0
+	caughtUp := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return cursor, err
 		}
-		page, err := o.Changes(ctx, opts)
+		req := opts
+		waited := caughtUp && fo.Wait > 0
+		if waited {
+			req.Wait = fo.Wait
+		}
+		began := time.Now()
+		page, err := o.Changes(ctx, req)
 		if err != nil {
 			if !transientFeedError(err) || failures >= fo.MaxReconnects {
 				return cursor, err
@@ -408,8 +454,17 @@ func (o *ObjectClient) FollowChanges(ctx context.Context, opts ChangesOptions, f
 		}
 		cursor = page.NextCursor
 		opts.Cursor, opts.Start = cursor, ""
-		if !page.HasMore {
-			if err := sleepCtx(ctx, fo.PollInterval); err != nil {
+		caughtUp = !page.HasMore
+		pause := time.Duration(0)
+		if caughtUp && fo.Wait <= 0 {
+			pause = fo.PollInterval
+		} else if waited && len(page.Events) == 0 {
+			// An empty long-poll that returned early (a server that does not
+			// wait) must not spin: pace it like a plain poll.
+			pause = fo.PollInterval - time.Since(began)
+		}
+		if pause > 0 {
+			if err := sleepCtx(ctx, pause); err != nil {
 				return cursor, err
 			}
 		}

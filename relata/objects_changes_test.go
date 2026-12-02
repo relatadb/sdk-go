@@ -3,8 +3,10 @@ package relata
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -116,5 +118,90 @@ func TestFollowChangesGivesUpAndDoesNotRetryAResyncError(t *testing.T) {
 	var re *RelataError
 	if !errors.As(err, &re) || re.StatusCode != 410 || len(*cursors2) != 2 {
 		t.Fatalf("err = %v cursors = %v", err, *cursors2)
+	}
+}
+
+func TestChangesSendsTypesWaitAndValues6603(t *testing.T) {
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"feedId":"f","events":[],"nextCursor":"f:3","hasMore":false,"head":3,"feedStartedAtNs":7}`))
+	}))
+	defer srv.Close()
+	page, err := NewObjectClient(New(srv.URL, &ClientOptions{BearerToken: "t"})).Changes(context.Background(), ChangesOptions{
+		Types:         []string{"Doc", "Account"},
+		Wait:          20 * time.Second,
+		IncludeValues: true,
+		Fields:        []string{"name", "status"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.FeedStartedAtNs != 7 {
+		t.Fatalf("feedStartedAtNs: %d", page.FeedStartedAtNs)
+	}
+	want := map[string]string{"type": "Doc,Account", "wait_ms": "20000", "include": "values", "fields": "name,status"}
+	for key, value := range want {
+		if got := query.Get(key); got != value {
+			t.Fatalf("%s: got %q want %q", key, got, value)
+		}
+	}
+}
+
+func TestFollowChangesLongPollsOnceCaughtUp6603(t *testing.T) {
+	var waits []string
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		waits = append(waits, r.URL.Query().Get("wait_ms"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"feedId":"f","events":[{"eventId":"f:%d"}],"nextCursor":"f:%d","hasMore":false}`, n, n)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	began := time.Now()
+	seen := 0
+	_, err := NewObjectClient(New(srv.URL, &ClientOptions{BearerToken: "t"})).FollowChanges(ctx, ChangesOptions{},
+		FollowOptions{Wait: 15 * time.Second, PollInterval: time.Minute},
+		func(p *ChangesPage) error {
+			seen++
+			if seen == 2 {
+				cancel()
+			}
+			return nil
+		})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("follow ended with %v", err)
+	}
+	if time.Since(began) > 5*time.Second {
+		t.Fatal("the follower slept instead of long-polling")
+	}
+	if waits[0] != "" || waits[1] != "15000" {
+		t.Fatalf("wait_ms per request: %v", waits)
+	}
+}
+
+func TestFollowChangesPacesAnEarlyEmptyLongPoll6603(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			_, _ = w.Write([]byte(`{"feedId":"f","events":[{"eventId":"f:1"}],"nextCursor":"f:1","hasMore":false}`))
+			return
+		}
+		// A server that ignores wait_ms answers at once with nothing.
+		_, _ = w.Write([]byte(`{"feedId":"f","events":[],"nextCursor":"f:1","hasMore":false}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+	defer cancel()
+	_, _ = NewObjectClient(New(srv.URL, &ClientOptions{BearerToken: "t"})).FollowChanges(ctx, ChangesOptions{},
+		FollowOptions{Wait: 15 * time.Second, PollInterval: 100 * time.Millisecond},
+		func(*ChangesPage) error { return nil })
+	if n > 6 {
+		t.Fatalf("an early empty long-poll spun: %d requests in 350ms", n)
 	}
 }
