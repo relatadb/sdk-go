@@ -487,7 +487,9 @@ func (c *Client) EnrichmentRules(ctx context.Context, rules map[string]any) (map
 // optional "properties" map of relationship properties: up to 64 entries, names
 // 1-128 bytes not starting with "_", values a string of up to 4096 bytes, a bool
 // or a finite number. The server refuses anything else with 400
-// invalid-link-properties.
+// invalid-link-properties. Optional valid_from and valid_to (integer
+// nanoseconds or UTC ISO-8601) set the relationship's valid time: valid_from
+// defaults to now, an omitted valid_to leaves it open.
 func (c *Client) CreateLink(ctx context.Context, params map[string]any) (map[string]any, error) {
 	var resp map[string]any
 	if err := c.postJSON(ctx, "/v1/links", params, &resp); err != nil {
@@ -558,8 +560,14 @@ func (c *Client) ListLinks(ctx context.Context, opts *ListLinksOptions) (map[str
 }
 
 // DeleteLink closes matching current native edges in the caller's tenant, retaining history.
-func (c *Client) DeleteLink(ctx context.Context, linkName, sourceID, targetID string) (map[string]any, error) {
-	data, err := json.Marshal(map[string]string{"link_name": linkName, "source_id": sourceID, "target_id": targetID})
+// An optional validTo (integer nanoseconds or UTC ISO-8601) records that the
+// relationship ended at that valid time instead; it stays visible before it.
+func (c *Client) DeleteLink(ctx context.Context, linkName, sourceID, targetID string, validTo ...string) (map[string]any, error) {
+	body := map[string]string{"link_name": linkName, "source_id": sourceID, "target_id": targetID}
+	if len(validTo) > 0 && validTo[0] != "" {
+		body["valid_to"] = validTo[0]
+	}
+	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}

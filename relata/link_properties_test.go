@@ -67,3 +67,31 @@ func TestListLinks_SendsOnlyGivenFilters(t *testing.T) {
 		t.Fatalf("queries = %q", queries)
 	}
 }
+
+// #6601: DeleteLink sends valid_to only when given.
+func TestDeleteLink_SendsValidToOnlyWhenGiven(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(b, &body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"deleted":1}`))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv, nil)
+	ctx := context.Background()
+	if _, err := c.DeleteLink(ctx, "KNOWS", "p1", "p2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DeleteLink(ctx, "KNOWS", "p1", "p2", "2025-03-01"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bodies[0]["valid_to"]; ok {
+		t.Fatalf("plain delete sent valid_to: %v", bodies[0])
+	}
+	if bodies[1]["valid_to"] != "2025-03-01" {
+		t.Fatalf("delete with validTo: %v", bodies[1])
+	}
+}
