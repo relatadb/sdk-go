@@ -482,7 +482,12 @@ func (c *Client) EnrichmentRules(ctx context.Context, rules map[string]any) (map
 	return resp, nil
 }
 
-// CreateLink creates a typed governed link (edge) between two objects.
+// CreateLink creates a typed governed link (edge) between two objects. params
+// holds link_name, source_id, source_type, target_id, target_type and an
+// optional "properties" map of relationship properties: up to 64 entries, names
+// 1-128 bytes not starting with "_", values a string of up to 4096 bytes, a bool
+// or a finite number. The server refuses anything else with 400
+// invalid-link-properties.
 func (c *Client) CreateLink(ctx context.Context, params map[string]any) (map[string]any, error) {
 	var resp map[string]any
 	if err := c.postJSON(ctx, "/v1/links", params, &resp); err != nil {
@@ -493,7 +498,8 @@ func (c *Client) CreateLink(ctx context.Context, params map[string]any) (map[str
 
 // CreateLinks bulk-creates up to 5000 edges in one idempotent, durable request
 // (POST /v1/links/batch). Each edge is a map with link_name, source_id,
-// source_type, target_id, target_type and an optional weight. Edges are keyed
+// source_type, target_id, target_type, an optional weight and an optional
+// properties map (same rules as CreateLink). Edges are keyed
 // by (link_name, source_id, target_id) within the tenant: an existing current
 // edge is reported as already_present and never written twice, so a retry
 // after a timeout or crash cannot duplicate. A non-empty idempotencyKey is
