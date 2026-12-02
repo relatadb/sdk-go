@@ -520,6 +520,43 @@ func (c *Client) CreateLinks(ctx context.Context, edges []map[string]any, idempo
 	return resp, nil
 }
 
+// ListLinksOptions filters and pages GET /v1/links. Empty strings and a
+// non-positive Limit are omitted. AsOf and AsOfSystem are integer nanoseconds
+// or a UTC ISO-8601 datetime; both default to now.
+type ListLinksOptions struct {
+	LinkName   string
+	SourceID   string
+	TargetID   string
+	AsOf       string
+	AsOfSystem string
+	// Cursor is the next_cursor of the previous page.
+	Cursor string
+	// Limit is 1-1000 (server default 100).
+	Limit int
+}
+
+// ListLinks lists native edges visible at (AsOf, AsOfSystem) via GET /v1/links.
+// The response is {"links": [...], "next_cursor"?}; each link carries
+// link_name, source_id, target_id, weight, the four bi-temporal bounds and,
+// when the edge has any, properties masked by cell policies.
+func (c *Client) ListLinks(ctx context.Context, opts *ListLinksOptions) (map[string]any, error) {
+	params := map[string]string{}
+	if opts != nil {
+		params = map[string]string{
+			"link_name": opts.LinkName, "source_id": opts.SourceID, "target_id": opts.TargetID,
+			"as_of": opts.AsOf, "as_of_system": opts.AsOfSystem, "cursor": opts.Cursor,
+		}
+		if opts.Limit > 0 {
+			params["limit"] = strconv.Itoa(opts.Limit)
+		}
+	}
+	var resp map[string]any
+	if err := c.get(ctx, encodeGetURL("/v1/links", params), &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 // DeleteLink closes matching current native edges in the caller's tenant, retaining history.
 func (c *Client) DeleteLink(ctx context.Context, linkName, sourceID, targetID string) (map[string]any, error) {
 	data, err := json.Marshal(map[string]string{"link_name": linkName, "source_id": sourceID, "target_id": targetID})

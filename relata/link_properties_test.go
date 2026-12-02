@@ -41,3 +41,29 @@ func TestLinkProperties_SentOnSingleAndBatch(t *testing.T) {
 		t.Fatalf("batch: %v", sent)
 	}
 }
+
+// #6922: ListLinks sends only the given filters, encoded.
+func TestListLinks_SendsOnlyGivenFilters(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/links" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		queries = append(queries, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"links":[]}`))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv, nil)
+	ctx := context.Background()
+	if _, err := c.ListLinks(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListLinks(ctx, &ListLinksOptions{LinkName: "KNOWS", SourceID: "p 1", AsOfSystem: "5", Cursor: "c&1", Limit: 10}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "as_of_system=5&cursor=c%261&limit=10&link_name=KNOWS&source_id=p+1"}
+	if !reflect.DeepEqual(queries, want) {
+		t.Fatalf("queries = %q", queries)
+	}
+}
