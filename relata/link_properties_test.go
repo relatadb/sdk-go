@@ -95,3 +95,33 @@ func TestDeleteLink_SendsValidToOnlyWhenGiven(t *testing.T) {
 		t.Fatalf("delete with validTo: %v", bodies[1])
 	}
 }
+
+// ADR-0321: CreateLinks sends on_conflict only when given.
+func TestCreateLinks_SendsOnConflictOnlyWhenGiven(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(b, &body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"created":1}`))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv, nil)
+	ctx := context.Background()
+	edge := map[string]any{"link_name": "KNOWS", "source_id": "p1", "source_type": "Person",
+		"target_id": "p2", "target_type": "Person"}
+	if _, err := c.CreateLinks(ctx, []map[string]any{edge}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CreateLinks(ctx, []map[string]any{edge}, "", "", "update"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bodies[0]["on_conflict"]; ok {
+		t.Fatalf("default sent on_conflict: %v", bodies[0])
+	}
+	if bodies[1]["on_conflict"] != "update" {
+		t.Fatalf("update not sent: %v", bodies[1])
+	}
+}

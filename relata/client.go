@@ -501,13 +501,15 @@ func (c *Client) CreateLink(ctx context.Context, params map[string]any) (map[str
 // CreateLinks bulk-creates up to 5000 edges in one idempotent, durable request
 // (POST /v1/links/batch). Each edge is a map with link_name, source_id,
 // source_type, target_id, target_type, an optional weight and an optional
-// properties map (same rules as CreateLink). Edges are keyed
-// by (link_name, source_id, target_id) within the tenant: an existing current
-// edge is reported as already_present and never written twice, so a retry
-// after a timeout or crash cannot duplicate. A non-empty idempotencyKey is
-// sent as Idempotency-Key and replays the first response; durability is "sync",
-// "async" or "" for the server default.
-func (c *Client) CreateLinks(ctx context.Context, edges []map[string]any, idempotencyKey, durability string) (map[string]any, error) {
+// properties map (same rules as CreateLink), plus optional valid_from and
+// valid_to. Edge versions are keyed by (link_name, source_id, target_id,
+// valid_from, valid_to) within the tenant: an existing version is reported as
+// already_present and never written twice, so a retry after a timeout or crash
+// cannot duplicate. A non-empty idempotencyKey is sent as Idempotency-Key and
+// replays the first response; durability is "sync", "async" or "" for the
+// server default. An optional onConflict is "skip" (server default) or
+// "update", which replaces a version whose weight or properties changed.
+func (c *Client) CreateLinks(ctx context.Context, edges []map[string]any, idempotencyKey, durability string, onConflict ...string) (map[string]any, error) {
 	headers := map[string]string{}
 	if idempotencyKey != "" {
 		headers["Idempotency-Key"] = idempotencyKey
@@ -516,7 +518,11 @@ func (c *Client) CreateLinks(ctx context.Context, edges []map[string]any, idempo
 		headers["X-Relata-Durability"] = durability
 	}
 	var resp map[string]any
-	if err := c.postJSONHeaders(ctx, "/v1/links/batch", map[string]any{"edges": edges}, &resp, headers); err != nil {
+	body := map[string]any{"edges": edges}
+	if len(onConflict) > 0 && onConflict[0] != "" {
+		body["on_conflict"] = onConflict[0]
+	}
+	if err := c.postJSONHeaders(ctx, "/v1/links/batch", body, &resp, headers); err != nil {
 		return nil, err
 	}
 	return resp, nil
