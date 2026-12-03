@@ -79,8 +79,8 @@ func injectMatcherHint(sql string, m Matcher) (string, error) {
 }
 
 // WithPurpose sets the purpose token for a single query call. This overrides
-// the DefaultPurpose configured on the Client. The purpose must be registered
-// in the tenant's PurposeRegistry.
+// the DefaultPurpose configured on the Client. It is recorded for audit and
+// checked by policy; a strict-mode server refuses an unregistered purpose.
 //
 //	client.Query(ctx, sql, relata.WithPurpose("audit"))
 func WithPurpose(purpose string) QueryOption {
@@ -262,8 +262,8 @@ func (b *QueryBuilder) SQL() string {
 var fromTypeRE = regexp.MustCompile(`(?i)\bFROM\s+[A-Za-z_][A-Za-z0-9_]*`)
 
 // Execute assembles the SQL and executes it against client, returning the
-// result set. The purpose must have been set via Purpose(); if it is empty
-// and the client has no DefaultPurpose, ErrPurposeRequired is returned.
+// result set. The purpose set via Purpose() overrides the client's
+// DefaultPurpose; with neither set, no purpose is sent.
 func (b *QueryBuilder) Execute(ctx context.Context, client *Client) (*QueryResult, error) {
 	opts := []QueryOption{}
 	if b.purpose != "" {

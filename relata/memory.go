@@ -3,7 +3,6 @@ package relata
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -677,53 +676,37 @@ func encodeGetURL(base string, params map[string]string) string {
 	return base + "?" + enc
 }
 
-// rawHTTPRequest dispatches a request using the shared http client without
-// JSON-decoding the response; returns the raw status code + body bytes + error.
-// Used by the audit PDF export path which returns binary content.
+// rawHTTPRequest dispatches a request without JSON-decoding the response and
+// returns the raw status code, body bytes and response headers.
+//
+// #7184: it runs on the shared transport (doRequestWithHeaders), so the queued
+// ingest, typed-object and export callers get the same handling as every other
+// call: the maintenance-pause 503 resend (#6302), MaxRetries for idempotent
+// methods (a plain POST /v1/ingest is never re-sent on a network error, since
+// it carries no Idempotency-Key), AdminBaseURL routing and the response cap.
+// A non-2xx response is returned as a typed *RelataError (with request ID,
+// Retry-After and rate-limit headers) rather than a status for the caller to
+// map, so the callers' own non-2xx branches are now only a safety net.
 func (c *Client) rawHTTPRequest(ctx context.Context, method, path string, body []byte, contentType string, extraHeaders ...map[string]string) (int, []byte, map[string]string, error) {
-	if c.destroyed {
-		return 0, nil, nil, ErrClientClosed
-	}
-	url := c.baseURL + path
-	if err := c.cleartextBearerGuard(url); err != nil {
-		return 0, nil, nil, err
-	}
-	var req *http.Request
-	var err error
-	if body != nil {
-		req, err = http.NewRequestWithContext(ctx, method, url, strings.NewReader(string(body)))
-	} else {
-		req, err = http.NewRequestWithContext(ctx, method, url, nil)
-	}
-	if err != nil {
-		return 0, nil, nil, fmt.Errorf("relata: build request: %w", err)
-	}
-	if contentType != "" {
-		req.Header.Set(headerContentType, contentType)
-	}
-	c.setHeaders(req)
+	var merged map[string]string
 	for _, hdrs := range extraHeaders {
 		for k, v := range hdrs {
-			if v != "" {
-				req.Header.Set(k, v)
+			if v == "" {
+				continue
 			}
+			if merged == nil {
+				merged = map[string]string{}
+			}
+			merged[k] = v
 		}
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return 0, nil, nil, c.classifyTransportError(ctx, err)
+	var raw rawHTTPResponse
+	if err := c.doRequestWithHeaders(ctx, method, path, body, contentType, &raw, merged); err != nil {
+		return 0, nil, nil, err
 	}
-	defer resp.Body.Close()
-	data, readErr := c.readCapped(resp.Body)
-	if readErr != nil {
-		if errors.Is(readErr, ErrResponseTooLarge) {
-			return resp.StatusCode, nil, nil, readErr
-		}
-		return resp.StatusCode, nil, nil, fmt.Errorf("relata: read body: %w", readErr)
+	hdrs := make(map[string]string, len(raw.Headers))
+	for k := range raw.Headers {
+		hdrs[k] = raw.Headers.Get(k)
 	}
-	hdrs := make(map[string]string)
-	for k := range resp.Header {
-		hdrs[k] = resp.Header.Get(k)
-	}
-	return resp.StatusCode, data, hdrs, nil
+	return raw.StatusCode, raw.Body, hdrs, nil
 }

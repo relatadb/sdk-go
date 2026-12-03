@@ -12,7 +12,7 @@
 // Usage:
 //
 //	go run ./examples/intelligence \
-//	    -url http://localhost:9090 -token $RELATA_TOKEN \
+//	    -url http://localhost:9090 -token $RELATA_API_KEY \
 //	    -target "Acme Holdings Ltd"
 package main
 

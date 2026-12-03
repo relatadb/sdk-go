@@ -14,7 +14,7 @@
 // Usage:
 //
 //	go run ./examples/graph_algorithms \
-//	    -url http://localhost:9090 -token $RELATA_TOKEN \
+//	    -url http://localhost:9090 -token $RELATA_API_KEY \
 //	    -from person-001 -to person-002
 package main
 

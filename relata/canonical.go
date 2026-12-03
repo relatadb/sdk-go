@@ -32,6 +32,7 @@ type CanonicalError struct {
 	Message string
 }
 
+// Error returns "<kind>: <message>".
 func (e *CanonicalError) Error() string { return e.Kind + ": " + e.Message }
 
 func canonErr(kind, message string) *CanonicalError {

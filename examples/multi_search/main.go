@@ -6,7 +6,7 @@
 //
 // Usage:
 //
-//	go run ./examples/multi_search -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/multi_search -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

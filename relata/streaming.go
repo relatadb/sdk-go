@@ -53,6 +53,7 @@ type IncompleteQueryStreamError struct {
 	Reason       string
 }
 
+// Error describes the incomplete stream: query ID, rows received and reason.
 func (e *IncompleteQueryStreamError) Error() string {
 	return fmt.Sprintf("relata: incomplete query stream (query_id=%q, rows_received=%d): %s", e.QueryID, e.RowsReceived, e.Reason)
 }
