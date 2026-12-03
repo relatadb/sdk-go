@@ -20,7 +20,7 @@ type recordedRequest struct {
 	body   map[string]any
 }
 
-func recordingServer(t *testing.T, reply string) (*httptest.Server, func() []recordedRequest) {
+func recordingServer7184(t *testing.T, reply string) (*httptest.Server, func() []recordedRequest) {
 	t.Helper()
 	var mu sync.Mutex
 	var seen []recordedRequest
@@ -43,7 +43,7 @@ func recordingServer(t *testing.T, reply string) (*httptest.Server, func() []rec
 }
 
 func TestGraphHelpers_FallBackToDefaultPurpose(t *testing.T) {
-	srv, seen := recordingServer(t, `{"data":[]}`)
+	srv, seen := recordingServer7184(t, `{"data":[]}`)
 	c := newTestClient(srv, &ClientOptions{DefaultPurpose: "fraud"})
 	ctx := context.Background()
 	if _, err := c.GraphSCC(ctx, "", "Person"); err != nil {
@@ -74,7 +74,7 @@ func TestGraphHelpers_FallBackToDefaultPurpose(t *testing.T) {
 }
 
 func TestGraphHelpers_NoPurposeAnywhereSendsNone(t *testing.T) {
-	srv, seen := recordingServer(t, `{"data":[]}`)
+	srv, seen := recordingServer7184(t, `{"data":[]}`)
 	c := newTestClient(srv, nil)
 	if _, err := c.GraphSCC(context.Background(), "", "Person"); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestGraphHelpers_NoPurposeAnywhereSendsNone(t *testing.T) {
 }
 
 func TestQuery_NoPurposeIsSentWithoutOne(t *testing.T) {
-	srv, seen := recordingServer(t, `{"rows":[]}`)
+	srv, seen := recordingServer7184(t, `{"rows":[]}`)
 	c := newTestClient(srv, nil)
 	if _, err := c.Query(context.Background(), "SELECT 1"); err != nil {
 		t.Fatalf("Query without purpose: %v", err)
@@ -101,7 +101,7 @@ func TestQuery_NoPurposeIsSentWithoutOne(t *testing.T) {
 }
 
 func TestQueryWithParams_HonoursDialectAndQueryVector(t *testing.T) {
-	srv, seen := recordingServer(t, `{"rows":[]}`)
+	srv, seen := recordingServer7184(t, `{"rows":[]}`)
 	c := newTestClient(srv, &ClientOptions{DefaultPurpose: "p"})
 	_, err := c.QueryWithParams(context.Background(), "SELECT * FROM T WHERE id = $1", []any{1},
 		WithDialect("sql"), WithQueryVector([]float64{0.5, 1}, "m1"))
@@ -121,7 +121,7 @@ func TestQueryWithParams_HonoursDialectAndQueryVector(t *testing.T) {
 }
 
 func TestGraphQL_SendsPurposeHeader(t *testing.T) {
-	srv, seen := recordingServer(t, `{"data":[]}`)
+	srv, seen := recordingServer7184(t, `{"data":[]}`)
 	c := newTestClient(srv, &ClientOptions{DefaultPurpose: "audit"})
 	ctx := context.Background()
 	if _, err := c.GraphQL(ctx, "{ Person { id } }", nil, ""); err != nil {
@@ -143,7 +143,7 @@ func TestGraphQL_SendsPurposeHeader(t *testing.T) {
 }
 
 func TestGraphQL_NoPurposeNoHeader(t *testing.T) {
-	srv, seen := recordingServer(t, `{"data":[]}`)
+	srv, seen := recordingServer7184(t, `{"data":[]}`)
 	c := newTestClient(srv, nil)
 	if _, err := c.GraphQL(context.Background(), "{ Person { id } }", nil, ""); err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestGraphQL_NoPurposeNoHeader(t *testing.T) {
 }
 
 func TestBulk_PlainRouteSendsSyncDurability(t *testing.T) {
-	srv, seen := recordingServer(t, `{"rows_queued":1}`)
+	srv, seen := recordingServer7184(t, `{"rows_queued":1}`)
 	ing := NewIngestClient(newTestClient(srv, &ClientOptions{DefaultPurpose: "etl"}))
 	_, err := ing.Bulk(context.Background(), "Order", []map[string]any{{"_pk": "o1"}},
 		&BulkOptions{Durability: "sync"})
