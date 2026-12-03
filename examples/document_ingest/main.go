@@ -3,7 +3,7 @@
 // Extraction and chunking happen in an external processor or adapter; the
 // server accepts only governed DocumentSource/DocumentChunk rows.
 //
-//	go run ./examples/document_ingest -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/document_ingest -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

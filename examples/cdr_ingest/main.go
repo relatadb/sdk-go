@@ -4,7 +4,7 @@
 // CdrRecord rows and posts them to generic POST /v1/ingest. Register the type
 // once with the telco-cdr schema package.
 //
-//	go run ./examples/cdr_ingest -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/cdr_ingest -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

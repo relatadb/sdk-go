@@ -19,7 +19,7 @@ func main() {
 	idempotencyKey := env("RELATA_USAGE_IDEMPOTENCY_KEY", "answer-42:citation-1")
 	tenant := requiredEnv("RELATA_TENANT")
 	client := relata.New(env("RELATA_URL", "http://localhost:9090"), &relata.ClientOptions{
-		BearerToken: os.Getenv("RELATA_BEARER_TOKEN"),
+		BearerToken: os.Getenv("RELATA_API_KEY"),
 		Tenant:      tenant,
 	})
 	defer client.Close()
@@ -46,7 +46,7 @@ func main() {
 	// encoding/json.UseNumber so observed_at's i64 nanoseconds remain intact.
 	queryRows, err := queryUsageInventory(
 		context.Background(), env("RELATA_URL", "http://localhost:9090"),
-		os.Getenv("RELATA_BEARER_TOKEN"), tenant,
+		os.Getenv("RELATA_API_KEY"), tenant,
 		"SELECT event_id, target_type, target_id, observed_at, cited, retrieved, feedback_score FROM DocumentUsageEvent WHERE target_type = 'DocumentSource' AND target_id = '"+strings.ReplaceAll(targetID, "'", "''")+"' LIMIT 10000",
 	)
 	if err != nil {

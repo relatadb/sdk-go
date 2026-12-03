@@ -13,7 +13,7 @@
 //
 // Usage:
 //
-//	go run ./examples/a2a -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/a2a -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

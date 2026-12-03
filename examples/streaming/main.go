@@ -12,7 +12,7 @@
 //
 // Usage:
 //
-//	go run ./examples/streaming -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/streaming -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

@@ -17,7 +17,7 @@
 //
 //	go run ./examples/audit \
 //	    -url   http://localhost:9090  \
-//	    -token $RELATA_BEARER_TOKEN   \
+//	    -token $RELATA_API_KEY   \
 //	    -since 2025-01-01
 package main
 

@@ -19,7 +19,7 @@
 //
 // Usage (from sdks/go):
 //
-//	RELATA_URL=http://localhost:9090 RELATA_TOKEN=<data-plane token> \
+//	RELATA_URL=http://localhost:9090 RELATA_API_KEY=<key from `relata token create`> \
 //	    go run ./examples/investigation
 package main
 
@@ -115,7 +115,7 @@ func main() {
 		url = "http://localhost:9090"
 	}
 	client := relata.New(url, &relata.ClientOptions{
-		BearerToken:    os.Getenv("RELATA_TOKEN"),
+		BearerToken:    os.Getenv("RELATA_API_KEY"),
 		DefaultPurpose: purpose,
 		Timeout:        60 * time.Second,
 	})

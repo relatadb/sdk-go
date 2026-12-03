@@ -14,7 +14,7 @@
 //
 //	go run ./examples/graph_traversal \
 //	    -url    http://localhost:9090     \
-//	    -token  $RELATA_BEARER_TOKEN      \
+//	    -token  $RELATA_API_KEY      \
 //	    -from   "entity-financier-001"   \
 //	    -to     "entity-frontco-009"     \
 //	    -hops   4

@@ -137,16 +137,23 @@ func TestQuery_WireShapeNormalisation_RowsAsIntOnly(t *testing.T) {
 	}
 }
 
-func TestQuery_PurposeRequired(t *testing.T) {
+// #7184: PURPOSE is optional on the server, so a query without one is sent
+// (with no purpose field) instead of being refused client-side.
+func TestQuery_NoPurposeIsNotRefused(t *testing.T) {
+	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("server should not be called when purpose is missing")
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		fmt.Fprint(w, `{"rows":[]}`)
 	}))
 	defer srv.Close()
 
 	c := newTestClient(srv, nil)
-	_, err := c.Query(context.Background(), "SELECT 1")
-	if !errors.Is(err, ErrPurposeRequired) {
-		t.Fatalf("err = %v, want ErrPurposeRequired", err)
+	if _, err := c.Query(context.Background(), "SELECT 1"); err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if _, ok := body["purpose"]; ok {
+		t.Fatalf("purpose sent although none is set: %v", body)
 	}
 }
 

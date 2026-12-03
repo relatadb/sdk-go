@@ -13,11 +13,10 @@ import (
 //
 //	if errors.Is(err, relata.ErrPurposeRequired) { ... }
 var (
-	// ErrPurposeRequired is returned when a query is executed without a purpose
-	// token. Every Relata query must declare a purpose registered in the
-	// tenant's PurposeRegistry. This is enforced both client-side (when
-	// DefaultPurpose is empty and no WithPurpose option is supplied) and
-	// server-side (the wire rejects purposeless queries).
+	// ErrPurposeRequired is returned by the calls that need a purpose and have
+	// none (Memory, governance rules, natural-language and namespace helpers).
+	// Query, QueryWithParams, GraphQL and the SQL-operator helpers do not
+	// return it: PURPOSE is optional on the server (#7184).
 	ErrPurposeRequired = errors.New("relata: purpose is required for all queries")
 
 	// ErrUnauthorized is returned when the server responds with HTTP 401.
@@ -60,8 +59,15 @@ var (
 	ErrRateLimited = errors.New("relata: rate limited or quota exhausted")
 
 	// ErrQuotaExhausted is an alias for ErrRateLimited kept for backward
-	// compatibility. New code should prefer ErrRateLimited.
+	// compatibility. New code should prefer ErrRateLimited, or ErrQuotaExceeded
+	// to single out a quota.
 	ErrQuotaExhausted = ErrRateLimited
+
+	// ErrQuotaExceeded is returned for an HTTP 429 whose problem code or type
+	// names a quota (quota-exceeded, *-quota-exceeded, REL_QUOTA) rather than
+	// a plain rate limit (#7184). It wraps ErrRateLimited, so
+	// errors.Is(err, ErrRateLimited) still matches every 429.
+	ErrQuotaExceeded = fmt.Errorf("relata: quota exceeded: %w", ErrRateLimited)
 
 	// ErrServerError is returned for any HTTP 5xx response that is not retried
 	// (or after retries are exhausted).
@@ -376,10 +382,29 @@ func errorFromStatus(
 		re.Err = ErrValidation
 	case 429:
 		re.Err = ErrRateLimited
+		if isQuotaProblem(code, typeURL) {
+			re.Err = ErrQuotaExceeded
+		}
 	default:
 		if statusCode >= 500 {
 			re.Err = ErrServerError
 		}
 	}
 	return re
+}
+
+// isQuotaProblem reports whether a 429 problem names a quota rather than a
+// rate limit (#7184): the catalogue's quota-exceeded, rule-quota-exceeded,
+// upload-quota-exceeded, media-work-quota-exceeded and the query engine's
+// REL_QUOTA, on the code member or the last segment of the type URL.
+func isQuotaProblem(code, typeURL string) bool {
+	if strings.Contains(strings.ToLower(code), "quota") {
+		return true
+	}
+	if typeURL != "" {
+		trimmed := strings.TrimRight(typeURL, "/")
+		last := trimmed[strings.LastIndex(trimmed, "/")+1:]
+		return strings.Contains(strings.ToLower(last), "quota")
+	}
+	return false
 }

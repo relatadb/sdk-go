@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	go run ./examples/advanced_query -url http://localhost:9090 -token $RELATA_TOKEN
+//	go run ./examples/advanced_query -url http://localhost:9090 -token $RELATA_API_KEY
 package main
 
 import (

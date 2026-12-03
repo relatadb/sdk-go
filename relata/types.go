@@ -1,13 +1,14 @@
 // Package relata provides a Go client for the Relata data engine.
 //
-// Relata is an ontology-driven, enterprise-grade data engine. Every query
-// MUST declare a purpose token registered in the tenant's PurposeRegistry;
-// queries that omit a purpose are rejected at the wire.
+// Relata is an ontology-driven data engine. A query may declare a purpose
+// token (DefaultPurpose or WithPurpose); it is recorded for audit and checked
+// by policy. PURPOSE is optional on the server unless the server runs in
+// strict purpose mode.
 //
 // Basic usage:
 //
 //	client := relata.New("http://localhost:9090", &relata.ClientOptions{
-//	    BearerToken:    os.Getenv("RELATA_TOKEN"),
+//	    BearerToken:    os.Getenv("RELATA_API_KEY"), // from `relata token create`
 //	    DefaultPurpose: "investigation",
 //	})
 //
@@ -29,9 +30,9 @@ import (
 
 // QueryRequest is the wire payload sent to POST /v1/query.
 type QueryRequest struct {
-	// Purpose is a mandatory token registered in the tenant's PurposeRegistry.
-	// The server rejects any query that omits this field.
-	Purpose string `json:"purpose"`
+	// Purpose is the declared purpose token. Optional: omitted from the wire
+	// when empty, in which case the server's purpose mode decides (#7184).
+	Purpose string `json:"purpose,omitempty"`
 
 	// SQL is the query string. Relata extends standard SQL with:
 	//   AS OF 'timestamp'          — bi-temporal point-in-time reads
@@ -469,15 +470,17 @@ type EventAppendReceipt struct {
 // ClientOptions configures the Relata HTTP client.
 // All fields are optional; zero values use safe defaults.
 type ClientOptions struct {
-	// BearerToken is sent as "Authorization: Bearer <token>" on every request.
-	// Leave empty for unauthenticated deployments (RELATA_BEARER_TOKEN unset on
-	// the server).
+	// BearerToken is the API key sent as "Authorization: Bearer <key>" on
+	// every request. Create one with `relata token create`. Leave empty only
+	// for an open loopback dev node; RELATA_BEARER_TOKEN and RELATA_ADMIN_TOKEN
+	// never authenticate data requests.
 	BearerToken string
 
 	// DefaultPurpose is used by Query when no WithPurpose option is provided.
 	// Recommended value: the principal use-case for your application (e.g.
-	// "investigation", "audit", "analysis"). Must be registered in the tenant's
-	// PurposeRegistry.
+	// "investigation", "audit", "analysis"). Also used by GraphQL (as the
+	// x-relata-purpose header) and the graph and identity helpers when they
+	// are called with an empty purpose. Optional.
 	DefaultPurpose string
 
 	// Timeout is the end-to-end HTTP request timeout applied to every call.

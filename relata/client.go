@@ -142,9 +142,10 @@ func New(baseURL string, opts *ClientOptions) *Client {
 
 // Query executes sql against the Relata engine and returns the result set.
 //
-// A purpose token must be supplied either via the DefaultPurpose field on
-// ClientOptions or the WithPurpose QueryOption. If neither is present,
-// ErrPurposeRequired is returned before any network call is made.
+// The purpose is the WithPurpose QueryOption, else DefaultPurpose on
+// ClientOptions. PURPOSE is optional on the server, so with neither set the
+// query is sent without one and the server's purpose mode decides (#7184); a
+// strict-mode server answers HTTP 400.
 //
 // Example:
 //
@@ -153,15 +154,33 @@ func New(baseURL string, opts *ClientOptions) *Client {
 //	    relata.WithPurpose("investigation"),
 //	)
 func (c *Client) Query(ctx context.Context, sql string, opts ...QueryOption) (*QueryResult, error) {
+	return c.runQuery(ctx, sql, nil, opts)
+}
+
+// QueryWithParams executes a parameterized SQL query (#1162).
+//
+// Positional placeholders `$1`, `$2`, … in sql are substituted server-side
+// with the corresponding values from params. The same QueryOptions as Query
+// apply: purpose, timeout, matcher, dialect and query vector (#7184).
+//
+// Example:
+//
+//	result, err := client.QueryWithParams(ctx,
+//	    "SELECT * FROM Person WHERE age = $1 AND city = $2",
+//	    []any{25, "Karachi"},
+//	    relata.WithPurpose("analytics"),
+//	)
+func (c *Client) QueryWithParams(ctx context.Context, sql string, params []any, opts ...QueryOption) (*QueryResult, error) {
+	return c.runQuery(ctx, sql, params, opts)
+}
+
+// runQuery is the shared body of Query and QueryWithParams.
+func (c *Client) runQuery(ctx context.Context, sql string, params []any, opts []QueryOption) (*QueryResult, error) {
 	cfg := &queryConfig{
 		purpose: c.defaultPurpose,
 	}
 	for _, opt := range opts {
 		opt(cfg)
-	}
-
-	if cfg.purpose == "" {
-		return nil, ErrPurposeRequired
 	}
 
 	hinted, err := injectMatcherHint(sql, cfg.matcher)
@@ -172,14 +191,9 @@ func (c *Client) Query(ctx context.Context, sql string, opts ...QueryOption) (*Q
 	payload := QueryRequest{
 		Purpose:          cfg.purpose,
 		SQL:              hinted,
+		Params:           params,
 		QueryVector:      cfg.queryVector,
 		QueryVectorModel: cfg.queryVectorModel,
-	}
-
-	if cfg.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, cfg.timeout)
-		defer cancel()
 	}
 
 	var extraHeaders map[string]string
@@ -192,48 +206,6 @@ func (c *Client) Query(ctx context.Context, sql string, opts ...QueryOption) (*Q
 		}
 	}
 
-	var result QueryResult
-	if err := c.postJSONHeaders(ctx, "/v1/query", payload, &result, extraHeaders); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// QueryWithParams executes a parameterized SQL query (#1162).
-//
-// Positional placeholders `$1`, `$2`, … in sql are substituted server-side
-// with the corresponding values from params.
-//
-// Example:
-//
-//	result, err := client.QueryWithParams(ctx,
-//	    "SELECT * FROM Person WHERE age = $1 AND city = $2",
-//	    []any{25, "Karachi"},
-//	    relata.WithPurpose("analytics"),
-//	)
-func (c *Client) QueryWithParams(ctx context.Context, sql string, params []any, opts ...QueryOption) (*QueryResult, error) {
-	cfg := &queryConfig{
-		purpose: c.defaultPurpose,
-	}
-	for _, opt := range opts {
-		opt(cfg)
-	}
-
-	if cfg.purpose == "" {
-		return nil, ErrPurposeRequired
-	}
-
-	hinted, err := injectMatcherHint(sql, cfg.matcher)
-	if err != nil {
-		return nil, err
-	}
-
-	payload := QueryRequest{
-		Purpose: cfg.purpose,
-		SQL:     hinted,
-		Params:  params,
-	}
-
 	if cfg.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, cfg.timeout)
@@ -241,7 +213,7 @@ func (c *Client) QueryWithParams(ctx context.Context, sql string, params []any, 
 	}
 
 	var result QueryResult
-	if err := c.postJSON(ctx, "/v1/query", payload, &result); err != nil {
+	if err := c.postJSONHeaders(ctx, "/v1/query", payload, &result, extraHeaders); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -984,10 +956,18 @@ func (c *Client) Geofence(ctx context.Context, purpose, fence, targetType string
 	return c.query(ctx, purpose, sql)
 }
 
-// query is a helper that posts SQL to /v1/query.
+// query is a helper that posts SQL to /v1/query. An empty purpose falls back
+// to the client's DefaultPurpose (#7184); with neither set no purpose is sent.
 func (c *Client) query(ctx context.Context, purpose, sql string) (map[string]any, error) {
+	if purpose == "" {
+		purpose = c.defaultPurpose
+	}
+	body := map[string]any{"sql": sql}
+	if purpose != "" {
+		body["purpose"] = purpose
+	}
 	var resp map[string]any
-	if err := c.postJSON(ctx, "/v1/query", map[string]any{"purpose": purpose, "sql": sql}, &resp); err != nil {
+	if err := c.postJSON(ctx, "/v1/query", body, &resp); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -1647,7 +1627,20 @@ func min(a, b int) int {
 // Returns the "data" field on success (a []map[string]any of row objects for a
 // query, or a map[string]any for an introspection __schema request). Returns an
 // error if the server returns a non-empty "errors" array.
-func (c *Client) GraphQL(ctx context.Context, gqlQuery string, variables map[string]any, operationName string) (any, error) {
+//
+// The purpose (WithPurpose, else DefaultPurpose) is sent as the
+// x-relata-purpose header, the only place the server reads a GraphQL purpose
+// (#7184). With neither set no header is sent and the server applies its
+// default purpose. Other QueryOptions are ignored.
+func (c *Client) GraphQL(ctx context.Context, gqlQuery string, variables map[string]any, operationName string, opts ...QueryOption) (any, error) {
+	cfg := &queryConfig{purpose: c.defaultPurpose}
+	for _, opt := range opts {
+		opt(cfg)
+	}
+	var headers map[string]string
+	if cfg.purpose != "" {
+		headers = map[string]string{"x-relata-purpose": cfg.purpose}
+	}
 	body := map[string]any{"query": gqlQuery}
 	if variables != nil {
 		body["variables"] = variables
@@ -1659,7 +1652,7 @@ func (c *Client) GraphQL(ctx context.Context, gqlQuery string, variables map[str
 		Data   any              `json:"data"`
 		Errors []map[string]any `json:"errors"`
 	}
-	if err := c.postJSON(ctx, "/v1/graphql", body, &resp); err != nil {
+	if err := c.postJSONHeaders(ctx, "/v1/graphql", body, &resp, headers); err != nil {
 		return nil, err
 	}
 	if len(resp.Errors) > 0 {

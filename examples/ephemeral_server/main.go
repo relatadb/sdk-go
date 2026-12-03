@@ -9,10 +9,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"time"
@@ -51,13 +54,22 @@ func main() {
 		fmt.Printf("freePort: %v\n", err)
 		os.Exit(1)
 	}
-	token := "relata-test"
+	adminPort, err := freePort()
+	if err != nil {
+		fmt.Printf("freePort: %v\n", err)
+		os.Exit(1)
+	}
+	// The server needs both tokens to start, but neither authenticates data
+	// requests in 3.0: the client uses an API key minted below (#7184).
+	bootToken, adminToken := "relata-test-boot", "relata-test-admin"
 
 	fmt.Printf("Spawning %s serve on port %d ...\n", *bin, port)
 	cmd := exec.Command(*bin, "serve")
 	cmd.Env = append(os.Environ(),
 		"RELATA_PORT="+fmt.Sprint(port),
-		"RELATA_BEARER_TOKEN="+token,
+		fmt.Sprintf("RELATA_ADMIN_BIND=127.0.0.1:%d", adminPort),
+		"RELATA_BEARER_TOKEN="+bootToken,
+		"RELATA_ADMIN_TOKEN="+adminToken,
 		"RELATA_LOG_LEVEL=warn",
 	)
 	cmd.Stdout = os.Stdout
@@ -71,12 +83,20 @@ func main() {
 		_, _ = cmd.Process.Wait()
 	}()
 
-	if err := waitForPort(port, 10*time.Second); err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+	for _, p := range []int{port, adminPort} {
+		if err := waitForPort(p, 10*time.Second); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 	fmt.Printf("Server ready at %s\n", url)
+
+	token, err := mintAPIKey(fmt.Sprintf("http://127.0.0.1:%d", adminPort), adminToken)
+	if err != nil {
+		fmt.Printf("mint API key: %v\n", err)
+		os.Exit(1)
+	}
 
 	client := relata.New(url, &relata.ClientOptions{
 		BearerToken:    token,
@@ -92,6 +112,33 @@ func main() {
 	}
 	fmt.Printf("Health: status=%s  profile=%s  node=%s\n",
 		health.Status, health.Profile, health.NodeID)
+}
+
+// mintAPIKey creates an API key on the admin listener (POST /admin/tokens),
+// the same as `relata token create`.
+func mintAPIKey(adminURL, adminToken string) (string, error) {
+	req, err := http.NewRequest(http.MethodPost, adminURL+"/admin/tokens",
+		bytes.NewReader([]byte(`{"description":"ephemeral-example"}`)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("POST /admin/tokens: HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Secret, nil
 }
 
 func getenv(key, dflt string) string {
