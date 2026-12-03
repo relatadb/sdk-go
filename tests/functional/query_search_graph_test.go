@@ -354,7 +354,7 @@ func TestSDK16_PurposePropagation(t *testing.T) {
 
 	t.Run("a_graphql_sends_purpose", func(t *testing.T) {
 		// Unticketed for Go: plan section 4 "to file" (same defect as #7183 item 1).
-		expectGap(t, "unticketed: Go graphql() sends no x-relata-purpose (cf. #7183 item 1)", func(t *testing.T) error {
+		expectGap(t, "#7184 (GraphQL addendum): Go GraphQL sends no x-relata-purpose header", func(t *testing.T) error {
 			rec := newRecorder()
 			c := newClient(t, envURL, envKey, rec, withPurpose(def))
 			if _, err := c.GraphQL(ctx, "{ __typename }", nil, ""); err != nil {
