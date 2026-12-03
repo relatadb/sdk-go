@@ -414,6 +414,11 @@ func (o *ObjectClient) FollowChanges(ctx context.Context, opts ChangesOptions, f
 	if fo.MaxBackoff == 0 {
 		fo.MaxBackoff = 30 * time.Second
 	}
+	// A wait set on the request is the follower's long-poll, not an extra
+	// server wait in front of a client-side sleep.
+	if fo.Wait == 0 && opts.Wait > 0 {
+		fo.Wait, opts.Wait = opts.Wait, 0
+	}
 	cursor := opts.Cursor
 	failures := 0
 	caughtUp := false
@@ -458,7 +463,7 @@ func (o *ObjectClient) FollowChanges(ctx context.Context, opts ChangesOptions, f
 		pause := time.Duration(0)
 		if caughtUp && fo.Wait <= 0 {
 			pause = fo.PollInterval
-		} else if waited && len(page.Events) == 0 {
+		} else if caughtUp && waited && len(page.Events) == 0 {
 			// An empty long-poll that returned early (a server that does not
 			// wait) must not spin: pace it like a plain poll.
 			pause = fo.PollInterval - time.Since(began)
